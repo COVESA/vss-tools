@@ -27,6 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bumped `ddmodl` to `0.8.0`. `vspec diff`'s `instances`/`instances_added`/`instances_removed` aspects are now per-dimension maps (`{"dimension1": [...], "dimension2": [...]}`) instead of flat Cartesian-product path-string lists, matching modl's new dimension-map IR contract. The top-level `instantiate` field has been removed from `PROPERTY` events entirely — it has no representation in modl's IR anymore (previously-generated diff reports relying on it must be regenerated).
 
 
+### Fixed
+
+- `vspec compose` wrote the unit keys of `units.yaml` in lowercase (`kPa` → `kpa`), so every exporter reading the snapshot emitted lowercased units. The original key is kept now.
+- `vspec diff` compares unit keys case-insensitively, so a casing-only difference between two snapshots (e.g. a snapshot written before the fix above) is not reported as a removed plus an added unit.
 
 ### Removed
 
