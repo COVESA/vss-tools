@@ -7,34 +7,36 @@
 # SPDX-License-Identifier: MPL-2.0
 
 """
-GraphQL directive processing using string templates.
+GraphQL directive processing for S2DM export.
 
-This module provides a hybrid approach that uses GraphQL-core for schema
-validation and string templates for directive injection. It replaces the
-brittle string manipulation approach with a more maintainable template system.
+Field directives use GraphQL AST locations for exact type and field matching,
+while preserving the formatting of the generated SDL.
 """
 
-from string import Template
-
-from graphql import GraphQLSchema, print_schema
+from graphql import GraphQLSchema, parse, print_ast, print_schema
+from graphql.language import (
+    ArgumentNode,
+    DirectiveNode,
+    EnumValueNode,
+    FloatValueNode,
+    NameNode,
+    ObjectTypeDefinitionNode,
+    ObjectTypeExtensionNode,
+    StringValueNode,
+    ValueNode,
+)
 
 from .graphql_utils import GraphQLElementType, convert_name_for_graphql_schema
 
 
 class GraphQLDirectiveProcessor:
-    """Processes GraphQL schema SDL to inject VSS-specific directives for S2DM export using templates."""
-
-    # Template definitions for directive types
-    TEMPLATES = {
-        "range": Template("@range($args)"),
-        "deprecated": Template('@deprecated(reason: "$reason")'),
-    }
+    """Processes GraphQL schema SDL to inject VSS-specific directives for S2DM export."""
 
     def process_schema(
         self, schema: GraphQLSchema, unit_enums_metadata: dict, allowed_enums_metadata: dict, vspec_comments: dict
     ) -> str:
         """
-        Process schema SDL to inject directives using templates.
+        Process schema SDL to inject directives.
 
         Args:
             schema: GraphQL schema from graphql-core
@@ -49,7 +51,7 @@ class GraphQLDirectiveProcessor:
         sdl = print_schema(schema)
         lines = sdl.split("\n")
 
-        # Process directives using templates
+        # Process directives
         processed_enum_values: set[str] = set()
 
         lines = self._process_unit_enum_directives(lines, unit_enums_metadata, processed_enum_values)
@@ -207,113 +209,65 @@ class GraphQLDirectiveProcessor:
 
     def _process_field_directives(self, lines: list[str], vspec_comments: dict) -> list[str]:
         """Process field @vspec directives (element + fqn)."""
-        for field_path, vss_info in vspec_comments.get("field_vss_types", {}).items():
-            type_name, field_name = field_path.split(".", 1)  # Use maxsplit=1 to handle field names with dots
-            element = vss_info["element"]
-            fqn = vss_info["fqn"]
-
-            in_type = False
-            for i, line in enumerate(lines):
-                if line.strip().startswith(f"type {type_name}"):
-                    in_type = True
-                    continue
-                elif line.strip().startswith("type ") and in_type:
-                    in_type = False
-                    continue
-                elif line.strip() == "}" and in_type:
-                    in_type = False
-                    continue
-
-                if in_type and line.strip().startswith(f"{field_name}") and "@vspec" not in line:
-                    lines[i] = line.rstrip() + f' @vspec(element: {element}, fqn: "{fqn}")'
-                    break
-
-        return lines
+        directives = {
+            field_path: self._make_directive(
+                "vspec",
+                {
+                    "element": EnumValueNode(value=vss_info["element"]),
+                    "fqn": StringValueNode(value=vss_info["fqn"]),
+                },
+            )
+            for field_path, vss_info in vspec_comments.get("field_vss_types", {}).items()
+        }
+        return self._add_field_directives(lines, directives)
 
     def _process_deprecated_directives(self, lines: list[str], field_deprecated: dict) -> list[str]:
-        """Process @deprecated directives using templates."""
-        for field_path, reason in field_deprecated.items():
-            escaped_reason = reason.replace('"', '\\"')
-            type_name, field_name = field_path.split(".")
-
-            in_type = False
-            for i, line in enumerate(lines):
-                if line.strip().startswith(f"type {type_name}"):
-                    in_type = True
-                    continue
-                elif line.strip().startswith("type ") and in_type:
-                    in_type = False
-                    continue
-                elif line.strip() == "}" and in_type:
-                    in_type = False
-                    continue
-
-                if (
-                    in_type
-                    and field_name in line
-                    and ":" in line
-                    and not line.strip().startswith('"')
-                    and "@deprecated" not in line
-                ):
-                    insert_line = i + 1
-                    while insert_line < len(lines) and lines[insert_line].strip().startswith("@vspec"):
-                        insert_line += 1
-
-                    if insert_line < len(lines) and "@deprecated" not in lines[insert_line]:
-                        directive = self.TEMPLATES["deprecated"].substitute(reason=escaped_reason)
-                        lines.insert(insert_line, f"    {directive}")
-                    break
-        return lines
+        """Process @deprecated directives, preserving existing reasons."""
+        directives = {
+            field_path: self._make_directive("deprecated", {"reason": StringValueNode(value=reason)})
+            for field_path, reason in field_deprecated.items()
+        }
+        return self._add_field_directives(lines, directives)
 
     def _process_range_directives(self, lines: list[str], field_ranges: dict) -> list[str]:
-        """Process @range directives using templates."""
+        """Process @range directives for fields with nonempty bounds."""
+        directives = {}
         for field_path, range_data in field_ranges.items():
-            range_args = []
-            min_val = range_data.get("min")
-            max_val = range_data.get("max")
+            arguments: dict[str, ValueNode] = {
+                name: FloatValueNode(value=str(value))
+                for name in ("min", "max")
+                if (value := range_data.get(name)) is not None and value != ""
+            }
+            if arguments:
+                directives[field_path] = self._make_directive("range", arguments)
+        return self._add_field_directives(lines, directives)
 
-            # Handle both None and empty string cases
-            if min_val is not None and min_val != "":
-                range_args.append(f"min: {min_val}")
-            if max_val is not None and max_val != "":
-                range_args.append(f"max: {max_val}")
+    @staticmethod
+    def _make_directive(name: str, arguments: dict[str, ValueNode]) -> DirectiveNode:
+        return DirectiveNode(
+            name=NameNode(value=name),
+            arguments=tuple(ArgumentNode(name=NameNode(value=key), value=value) for key, value in arguments.items()),
+        )
 
-            if not range_args:
+    @staticmethod
+    def _add_field_directives(lines: list[str], directives: dict[str, DirectiveNode]) -> list[str]:
+        if not directives:
+            return lines
+        sdl = "\n".join(lines)
+        insertions: list[tuple[int, str]] = []
+        for definition in parse(sdl).definitions:
+            if not isinstance(definition, (ObjectTypeDefinitionNode, ObjectTypeExtensionNode)):
                 continue
-
-            type_name, field_name = field_path.split(".")
-
-            in_type = False
-            for i, line in enumerate(lines):
-                if line.strip().startswith(f"type {type_name}"):
-                    in_type = True
+            for field in definition.fields or ():
+                directive = directives.get(f"{definition.name.value}.{field.name.value}")
+                if directive is None or any(d.name.value == directive.name.value for d in field.directives or ()):
                     continue
-                elif line.strip().startswith("type ") and in_type:
-                    in_type = False
-                    continue
-                elif line.strip() == "}" and in_type:
-                    in_type = False
-                    continue
-
-                if (
-                    in_type
-                    and field_name in line
-                    and ":" in line
-                    and not line.strip().startswith('"')
-                    and "@range" not in line
-                ):
-                    insert_line = i + 1
-                    while insert_line < len(lines) and (
-                        lines[insert_line].strip().startswith("@vspec")
-                        or lines[insert_line].strip().startswith("@deprecated")
-                    ):
-                        insert_line += 1
-
-                    if insert_line < len(lines) and "@range" not in lines[insert_line]:
-                        directive = self.TEMPLATES["range"].substitute(args=", ".join(range_args))
-                        lines.insert(insert_line, f"    {directive}")
-                    break
-        return lines
+                assert field.loc is not None
+                insertions.append((field.loc.end, " " + print_ast(directive)))
+        # Apply edits backwards so AST offsets remain valid without reformatting the SDL.
+        for offset, text in reversed(insertions):
+            sdl = sdl[:offset] + text + sdl[offset:]
+        return sdl.split("\n")
 
     def _process_type_directives(self, lines: list[str], vspec_comments: dict) -> list[str]:
         """Process type-level directives (element + fqn + optional metadata for instance tags)."""
