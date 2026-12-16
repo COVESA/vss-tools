@@ -9,16 +9,102 @@
 from pathlib import Path
 
 import pytest
-from graphql import build_schema, print_schema
+from graphql import build_schema, parse, print_schema
+from graphql.language import ObjectTypeDefinitionNode
+
 from vss_tools.exporters.s2dm import (
     S2DM_CONVERSIONS,
     generate_s2dm_schema,
     get_metadata_df,
     print_schema_with_vspec_directives,
 )
+from vss_tools.exporters.s2dm.graphql_directive_processor import GraphQLDirectiveProcessor
 from vss_tools.exporters.s2dm.graphql_utils import GraphQLElementType, convert_name_for_graphql_schema
 from vss_tools.exporters.s2dm.type_builders import _sanitize_enum_value_for_graphql
 from vss_tools.main import get_trees
+
+
+class TestS2DMFieldDirectives:
+    @pytest.mark.parametrize("child_first", [False, True])
+    @pytest.mark.parametrize("metadata_reversed", [False, True])
+    def test_exact_type_and_field_names(self, child_first, metadata_reversed):
+        parent = "type Node { distanceAbsolute: Int distance: Int }"
+        child = "type Node_Child { distanceSigned: String }"
+        types = [child, parent] if child_first else [parent, child]
+        schema = build_schema("\n".join(types))
+        mappings = {
+            "Node.distance": {"element": "SENSOR", "fqn": "Vehicle.Node.Distance"},
+            "Node.distanceAbsolute": {"element": "SENSOR", "fqn": "Vehicle.Node.DistanceAbsolute"},
+            "Node_Child.distanceSigned": {"element": "SENSOR", "fqn": "Vehicle.Node.Child.DistanceSigned"},
+        }
+        if metadata_reversed:
+            mappings = dict(reversed(list(mappings.items())))
+        result = GraphQLDirectiveProcessor().process_schema(schema, {}, {}, {"field_vss_types": mappings})
+        fields = {
+            f"{definition.name.value}.{field.name.value}": field
+            for definition in parse(result).definitions
+            if isinstance(definition, ObjectTypeDefinitionNode)
+            for field in definition.fields
+        }
+        for path, metadata in mappings.items():
+            directives = fields[path].directives
+            assert len(directives) == 1
+            assert directives[0].name.value == "vspec"
+            assert {arg.name.value: arg.value.value for arg in directives[0].arguments} == metadata
+
+    def test_description_text_does_not_change_field_scope(self):
+        schema = build_schema('''
+            type Node {
+              """
+              type of component.
+              }
+              value: String @vspec is description text.
+              """
+              value: String
+            }
+        ''')
+        result = GraphQLDirectiveProcessor().process_schema(
+            schema, {}, {}, {"field_vss_types": {"Node.value": {"element": "SENSOR", "fqn": "Vehicle.Node.Value"}}}
+        )
+        node = parse(result).definitions[0]
+        assert node.fields[0].description.value == schema.get_type("Node").fields["value"].description
+        assert node.fields[0].directives[0].name.value == "vspec"
+
+    def test_range_and_deprecation_target_exact_fields_and_preserve_existing_directives(self):
+        schema = build_schema("""
+            directive @range(min: Float, max: Float) on FIELD_DEFINITION
+            type Node_Child { value: Int }
+            type Node {
+              valueSigned: String
+              value(unit: String = "original"): Int @deprecated(reason: "Keep existing reason")
+              otherValue: Int
+            }
+        """)
+        reason = 'Use "new" value\\path\ninstead'
+        metadata = {
+            "field_vss_types": {"Node.value": {"element": "SENSOR", "fqn": "Vehicle.Node.Value"}},
+            "field_deprecated": {"Node.value": reason, "Node.otherValue": reason},
+            "field_ranges": {"Node.value": {"min": 0, "max": 100}, "Node.otherValue": {"min": "", "max": None}},
+        }
+        result = GraphQLDirectiveProcessor().process_schema(schema, {}, {}, metadata)
+        fields = {
+            f"{definition.name.value}.{field.name.value}": field
+            for definition in parse(result).definitions
+            if isinstance(definition, ObjectTypeDefinitionNode)
+            for field in definition.fields
+        }
+        assert not fields["Node_Child.value"].directives
+        assert not fields["Node.valueSigned"].directives
+        directives = {directive.name.value: directive for directive in fields["Node.value"].directives}
+        assert set(directives) == {"vspec", "deprecated", "range"}
+        assert directives["deprecated"].arguments[0].value.value == "Keep existing reason"
+        assert {arg.name.value: arg.value.value for arg in directives["range"].arguments} == {
+            "min": "0",
+            "max": "100",
+        }
+        assert fields["Node.value"].arguments[0].default_value.value == "original"
+        assert fields["Node.otherValue"].directives[0].arguments[0].value.value == reason
+        assert len(fields["Node.otherValue"].directives) == 1
 
 
 class TestS2DMExporter:

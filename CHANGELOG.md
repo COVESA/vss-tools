@@ -12,6 +12,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `avro` exporter: new `--format [idl|avsc]` option (default `idl`, unchanged
+  behavior). `--format avsc` writes native Avro JSON Schema (`.avsc`) files
+  directly, one self-contained file per top-level struct, instead of AVRO IDL
+  (`.avdl`). Reuses the exporter's existing struct/enum/dependency-resolution
+  logic; removes the need to export `.avdl` and separately convert it with
+  `avro-tools idl2schemata` to get `.avsc` output.
+- `--types-overlays/-L` option for all commands supporting `--types` (except `vspec export id`). Partial types files are merged into the types tree, so headers can be defined in any of the files. Modifications of existing nodes are logged as warnings.
+- `vspec diff` now emits a top-level `references` map (`{"output_type": "<struct label>"}`) on struct-typed `PROPERTY` events, declaring the dependency on the referenced struct `ENTITY`. Lets `modl sync` (ddmodl>=0.7.0) re-contract dependent properties when the referenced struct itself gets a new contract. See [diff.md](docs/diff.md#references).
+- `vspec diff` now emits a top-level `property_paths` list, declaring every concrete literal runtime path (and its instance `tags`) at which each binding-eligible property occurs, including struct-field usage-site flattening and an entity instance-delta cascade. Required by `modl sync` (ddmodl>=0.8.0). See [diff.md](docs/diff.md#property_paths).
+- `vspec diff` `property_paths` are now computed from the vss-tools tree (parsed and instance-expanded for both snapshots) instead of a hand-rolled expansion, so reported paths match `vspec export` output (no phantom paths for leaves declared below an instance, `instances_relation: sibling` supported). A snapshot model that cannot be expanded now fails the diff. Consistency rules between `changes` and `property_paths` are documented in [diff.md](docs/diff.md#consistency-between-changes-and-property_paths).
+- `vspec diff` no longer emits `ENTITY` events for instance branches (e.g. `Vehicle.Axle.Axle1.Wheel.Left`); instances are reported only through the `instances` aspect and `property_paths`. Events anchored below an instance (`Vehicle.Foo.Red.Extra`) are re-parented to their nearest authored ancestor, so no `ENTITY` `MODIFIED` event without a prior concept is fabricated. Fixes `modl sync` failing with `No concept found with current_label ...`.
+- Bumped `ddmodl` to `0.8.0`. `vspec diff`'s `instances`/`instances_added`/`instances_removed` aspects are now per-dimension maps (`{"dimension1": [...], "dimension2": [...]}`) instead of flat Cartesian-product path-string lists, matching modl's new dimension-map IR contract. The top-level `instantiate` field has been removed from `PROPERTY` events entirely — it has no representation in modl's IR anymore (previously-generated diff reports relying on it must be regenerated).
+
+
+
+### Fixed
+
+- `vspec compose` wrote the unit keys of `units.yaml` in lowercase (`kPa` → `kpa`), so every exporter reading the snapshot emitted lowercased units. The original key is kept now.
+- `vspec diff` compares unit keys case-insensitively, so a casing-only difference between two snapshots (e.g. a snapshot written before the fix above) is not reported as a removed plus an added unit.
+
+### Removed
+
+Franca export removed
+
+## 6.1
+
+### Added
+
 - `vspec compose` command: bundles a vspec model and all its dependencies (includes, overlays, units, quantities) into a self-contained snapshot folder. Validates the full expanded model before writing, then serialises the raw authored content faithfully — preserving `instances`, instance-level overrides, and custom struct types. See [compose.md](docs/compose.md).
 - `vspec diff` command: compares two compose snapshots and reports every change (ADDED, REMOVED, MODIFIED) as structured JSON. Detects renames via the `fka` field and cascades them to child nodes automatically. See [diff.md](docs/diff.md).
 - `includes` now supported as property as an alternative to `#include`
