@@ -46,6 +46,10 @@ Likewise, the `driverPosition` was derived from `Vehicle.Cabin.DriverPosition` a
 
 The `@vspec` directive is also used to annotate original names when they have been modified for GraphQL compliance (for example, see [Enum Value Sanitization](#enum-value-sanitization)).
 
+Field directives (`@vspec`, `@range`, and `@deprecated`) are attached using exact GraphQL type and field names.
+Shared name prefixes and text inside descriptions do not affect their placement.
+Existing field directives are preserved.
+
 #### Extended Attributes
 
 If the VSpec model uses extended attributes (custom metadata), the exporter add them to `@vspec` metadata annotations.
