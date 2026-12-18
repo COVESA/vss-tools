@@ -12,7 +12,10 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+from modl.config import BreakingChangeConfig, ModelMetadata
 from modl.ir import DiffReport
+from modl.ledger import empty_ledger
+from modl.sync import sync
 
 from vss_tools.diff import diff_folders
 
@@ -358,3 +361,51 @@ class TestStructMemberIsLeafFalse:
         value_field_event = next(c for c in result["changes"] if c["label"] == "Types.Inner.value")
         assert value_field_event["is_leaf"] is False
         assert "binding_eligible" not in value_field_event
+
+
+class TestRemovedProperty:
+    """modl retires bindings of a REMOVED property itself and rejects property_paths for it."""
+
+    ROOT = {"Vehicle": {"type": "branch", "description": "root"}}
+    SPEED = {"type": "sensor", "datatype": "float", "description": "speed"}
+
+    @staticmethod
+    def sync_reports(*reports: dict[str, Any]) -> dict[str, Any]:
+        metadata = ModelMetadata(name="test", id="https://example.org/model/")
+        tables = empty_ledger()
+        for report in reports:
+            tables = sync(tables, DiffReport.model_validate(report), metadata, BreakingChangeConfig())
+        return tables
+
+    def test_removed_property_has_no_entry_and_syncs(self, tmp_path: Path):
+        empty = snapshot(tmp_path, "empty", {})
+        before = snapshot(tmp_path, "before", {**self.ROOT, "Vehicle.Speed": self.SPEED, "Vehicle.Gear": self.SPEED})
+        after = snapshot(tmp_path, "after", {**self.ROOT, "Vehicle.Gear": self.SPEED})
+
+        removal = diff_folders(before, after)
+
+        assert "Vehicle.Speed" not in {p["label"] for p in removal["property_paths"]}
+        tables = self.sync_reports(diff_folders(empty, before), removal)
+        bindings = tables["bindings"].set_index("runtime_path")["status"]
+        assert bindings["Vehicle.Speed"] == "REMOVED"
+        assert bindings["Vehicle.Gear"] == "ACTIVE"
+
+    def test_removed_property_not_reported_by_instance_cascade(self, tmp_path: Path):
+        empty = snapshot(tmp_path, "empty", {})
+        door = {"type": "branch", "description": "door", "instances": ["Left", "Right"]}
+        before = snapshot(
+            tmp_path,
+            "before",
+            {**self.ROOT, "Vehicle.Door": door, "Vehicle.Door.IsOpen": self.SPEED, "Vehicle.Door.IsLocked": self.SPEED},
+        )
+        after = snapshot(
+            tmp_path,
+            "after",
+            {**self.ROOT, "Vehicle.Door": {**door, "instances": ["Left"]}, "Vehicle.Door.IsOpen": self.SPEED},
+        )
+
+        removal = diff_folders(before, after)
+
+        assert "Vehicle.Door.IsLocked" not in {p["label"] for p in removal["property_paths"]}
+        assert change_for_path(paths_for(removal, "Vehicle.Door.IsOpen"), "Vehicle.Door.Right.IsOpen") == "removed"
+        self.sync_reports(diff_folders(empty, before), removal)
