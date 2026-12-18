@@ -118,16 +118,19 @@ def assert_report_consistent(report: dict[str, Any], prev_model: Model, curr_mod
         if ev["kind"] == "PROPERTY" and (ev.get("is_leaf") or ev.get("binding_eligible"))
     }
 
-    # Completeness: every binding-eligible property event has exactly one entry, and vice versa
-    # (an entry without an event must be justified by an instance change of a tagged entity).
+    # Completeness: every binding-eligible ADDED/MODIFIED property event has exactly one entry, and
+    # vice versa (an entry without an event must be justified by an instance change of a tagged
+    # entity). A REMOVED property has no entry: modl retires its bindings from the event itself.
+    removed_labels = {label for (label, _parent), ev in property_events.items() if ev["change_type"] == "REMOVED"}
     for key, ev in property_events.items():
+        if ev["change_type"] == "REMOVED":
+            assert key[0] not in {e["label"] for e in entries}, f"{key}: REMOVED property has property_paths"
+            continue
         assert key in keys, f"binding-eligible property event {key} has no property_paths entry"
         entry = next(e for e in entries if (e["label"], e["parent_label"]) == key)
         paths = {p["path"]: p["change"] for p in entry["paths"]}
         if ev["change_type"] == "ADDED":
             assert set(paths.values()) <= {"added"}, f"{key}: ADDED event with non-added paths"
-        elif ev["change_type"] == "REMOVED":
-            assert set(paths.values()) <= {"removed"}, f"{key}: REMOVED event with non-removed paths"
 
     seen_paths: set[str] = set()
     for entry in entries:
@@ -136,6 +139,7 @@ def assert_report_consistent(report: dict[str, Any], prev_model: Model, curr_mod
         flipped = label_in_both and effective_instantiate(prev_model[entry["label"]]) != effective_instantiate(
             curr_model[entry["label"]]
         )
+        assert entry["label"] not in removed_labels, f"{key}: REMOVED property has property_paths"
         if key not in property_events:
             assert any(tag in changed_entities for p in entry["paths"] for tag in p["tags"]), (
                 f"{key}: entry without own event is not justified by an entity instance change"

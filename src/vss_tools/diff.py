@@ -798,12 +798,16 @@ def _build_property_paths(
     """
     Build the top-level `property_paths` list required by modl >=0.8.0.
 
-    For every ADDED/MODIFIED/REMOVED model/structs PROPERTY event that is binding-eligible
+    For every ADDED/MODIFIED model/structs PROPERTY event that is binding-eligible
     (`is_leaf` or `binding_eligible`), looks up its runtime-path occurrences in the
     expanded current and/or previous model (`_expand_model`) and classifies each path as
     added, removed or unchanged. Also re-reports every leaf tagged with an entity whose
     `instances` changed in this diff (the entity instance-delta cascade), even when the
     property itself has no standalone event of its own.
+
+    REMOVED properties never get an entry, not even through the cascade: modl retires their
+    bindings from the REMOVED event and rejects `property_paths` for a property that is no
+    longer active.
 
     Struct fields (properties whose parent is a struct, not a branch) never get their own
     entry — a struct has no standalone runtime address of its own; only the property that
@@ -831,8 +835,9 @@ def _build_property_paths(
         bucket = entries.setdefault((label, parent_label), {})
         _merge_occurrences_into_bucket(bucket, curr_occ, prev_occ)
 
-    # ADDED/MODIFIED/REMOVED binding-eligible PROPERTY events.
+    # ADDED/MODIFIED binding-eligible PROPERTY events.
     changed_entities: set[str] = set()
+    removed_properties: set[str] = set()
     for ev in modl_events:
         if ev["kind"] == ENTITY and ev["change_type"] == MODIFIED:
             if ev["aspects"].get("instances_added") or ev["aspects"].get("instances_removed"):
@@ -840,6 +845,9 @@ def _build_property_paths(
 
     for ev in modl_events:
         if ev["kind"] != PROPERTY:
+            continue
+        if ev["change_type"] == REMOVED:
+            removed_properties.add(ev["label"])
             continue
         if not (ev.get("is_leaf") or ev.get("binding_eligible", False)):
             continue
@@ -852,8 +860,6 @@ def _build_property_paths(
         change_type = ev["change_type"]
         if change_type == ADDED:
             merge(label, parent_label, label, None, warn_if_orphan=True)
-        elif change_type == REMOVED:
-            merge(label, parent_label, None, label, warn_if_orphan=False)
         else:
             prev_label = ev.get("renamed_from") or label
             merge(label, parent_label, label, prev_label, warn_if_orphan=False)
@@ -863,7 +869,7 @@ def _build_property_paths(
     if changed_entities:
         for fqn in sorted(set(current_model.paths) | set(previous_model.paths)):
             parent_label = fqn.rsplit(".", 1)[0] if "." in fqn else None
-            if parent_label is None or (fqn, parent_label) in entries:
+            if parent_label is None or (fqn, parent_label) in entries or fqn in removed_properties:
                 continue
             curr_occ = current_occurrences(fqn)
             prev_occ = previous_occurrences(fqn)

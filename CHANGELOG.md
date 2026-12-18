@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `vspec compose` wrote the unit keys of `units.yaml` in lowercase (`kPa` → `kpa`), so every exporter reading the snapshot emitted lowercased units. The original key is kept now.
 - `vspec diff` compares unit keys case-insensitively, so a casing-only difference between two snapshots (e.g. a snapshot written before the fix above) is not reported as a removed plus an added unit.
+- `vspec diff` no longer emits `property_paths` entries for removed properties, including through the entity instance-delta cascade. `modl sync` retires their bindings from the `REMOVED` event and failed with `property_paths target is not an ACTIVE PROPERTY`.
 
 ### Removed
 

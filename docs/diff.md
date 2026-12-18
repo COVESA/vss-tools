@@ -234,8 +234,10 @@ If `fka` is missing, or the node type doesn't match, the pair is reported as ind
 ## property_paths
 
 Alongside `changes`, every binding-eligible `PROPERTY` (`is_leaf: true`, or `binding_eligible: true`
-for struct-typed properties) gets an entry in the top-level `property_paths` list, declaring every
-concrete literal runtime path at which it occurs:
+for struct-typed properties) that exists in the current snapshot gets an entry in the top-level
+`property_paths` list, declaring every concrete literal runtime path at which it occurs. A
+`REMOVED` property has no entry: `modl sync` retires its bindings from the event itself and rejects
+paths for a property that is no longer active.
 
 ```json
 {
@@ -278,11 +280,12 @@ concrete literal runtime path at which it occurs:
 Both live in one report and are kept consistent by these rules (enforced by
 `tests/vspec/test_diff/test_diff_path_consistency.py`):
 
-1. **Completeness** — every binding-eligible model `PROPERTY` event has exactly one `property_paths`
-   entry with the same `label` and `parent_label`.
+1. **Completeness** — every binding-eligible model `PROPERTY` `ADDED`/`MODIFIED` event has exactly one
+   `property_paths` entry with the same `label` and `parent_label`. A `REMOVED` property has none,
+   not even through the instance-delta cascade.
 2. **Soundness** — every entry is justified by its own event, or by an `ENTITY` `MODIFIED` event with
    `instances_added`/`instances_removed` for an entity in the entry's `tags`.
-3. **Event to path** — `ADDED` → all paths `added`; `REMOVED` → all paths `removed`. A `MODIFIED`
+3. **Event to path** — `ADDED` → all paths `added`. A `MODIFIED`
    property has `added`/`removed` paths only because a tagged entity changed its instances or the
    property's effective `instantiate` flipped; otherwise all paths are `unchanged`.
 4. **Path to cause** — an `added` path on a property present in both snapshots requires
