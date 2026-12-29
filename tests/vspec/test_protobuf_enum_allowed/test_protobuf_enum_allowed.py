@@ -15,6 +15,7 @@ Related issue: https://github.com/COVESA/vss-tools/issues/493
 """
 
 import filecmp
+import re
 import subprocess
 from pathlib import Path
 
@@ -40,3 +41,21 @@ def test_protobuf_enum_for_allowed_string(tmp_path):
     assert filecmp.cmp(output, expected), (
         f"Output differs from expected.\nGot:\n{output.read_text()}\nExpected:\n{expected.read_text()}"
     )
+
+
+def test_protobuf_enum_values_are_unique_in_message(tmp_path):
+    """
+    Enum values belong to the scope of the surrounding message, so protoc
+    rejects a message in which two enums have a value with the same name.
+    """
+    vspec = HERE / "shared_values.vspec"
+    output = tmp_path / "out.proto"
+    cmd = f"vspec export protobuf -u {TEST_UNITS} -q {TEST_QUANT} --vspec {vspec} --output {output}"
+    subprocess.run(cmd.split(), check=True)
+    values = re.findall(r"^    (\w+) = \d+;$", output.read_text(), re.MULTILINE)
+    assert values == [
+        "RoadIcingStateEnum_UNKNOWN",
+        "RoadIcingStateEnum_NONE",
+        "RolloverEnum_UNKNOWN",
+        "RolloverEnum_NONE",
+    ]

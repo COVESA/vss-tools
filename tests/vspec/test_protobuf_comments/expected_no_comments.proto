@@ -3,9 +3,9 @@ syntax = "proto3";
 
 message A {
   enum StringWithAllowedEnum {
-    VALUE_A = 0;
-    VALUE_B = 1;
-    VALUE_C = 2;
+    StringWithAllowedEnum_VALUE_A = 0;
+    StringWithAllowedEnum_VALUE_B = 1;
+    StringWithAllowedEnum_VALUE_C = 2;
   }
   StringWithAllowedEnum StringWithAllowed = 1;
   uint32 UInt8WithMinMax = 2;

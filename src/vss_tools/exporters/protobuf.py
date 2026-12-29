@@ -173,11 +173,15 @@ def _write_nested_enum(fd: TextIOWrapper, field_name: str, allowed: list, indent
 
     Proto3 requires the first enum value to equal 0.  We assign values in the
     order they appear in the VSS `allowed` list, starting from 0.
+
+    Enum values belong to the scope of the surrounding message, not to the enum.
+    Prefixing them with the enum name keeps them unique if several fields of a
+    message have the same allowed value.
     """
     enum_name = _enum_type_name(field_name)
     fd.write(f"{indent}enum {enum_name} {{\n")
     for idx, val in enumerate(allowed):
-        fd.write(f"{indent}  {val} = {idx};\n")
+        fd.write(f"{indent}  {enum_name}_{val} = {idx};\n")
     fd.write(f"{indent}}}\n")
 
 

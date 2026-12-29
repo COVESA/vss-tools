@@ -4,9 +4,9 @@ syntax = "proto3";
 // A is a test branch
 message A {
   enum StringWithAllowedEnum {
-    VALUE_A = 0;
-    VALUE_B = 1;
-    VALUE_C = 2;
+    StringWithAllowedEnum_VALUE_A = 0;
+    StringWithAllowedEnum_VALUE_B = 1;
+    StringWithAllowedEnum_VALUE_C = 2;
   }
   // A string with allowed values
   //
