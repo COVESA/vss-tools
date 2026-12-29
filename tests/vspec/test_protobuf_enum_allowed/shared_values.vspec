@@ -1,0 +1,15 @@
+A:
+  type: branch
+  description: Test branch with signals that share allowed values
+
+A.RoadIcingState:
+  datatype: string
+  type: sensor
+  allowed: ['UNKNOWN', 'NONE']
+  description: First signal with the allowed values
+
+A.Rollover:
+  datatype: string
+  type: sensor
+  allowed: ['UNKNOWN', 'NONE']
+  description: Second signal with the same allowed values

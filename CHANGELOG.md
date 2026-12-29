@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `vspec compose` wrote the unit keys of `units.yaml` in lowercase (`kPa` → `kpa`), so every exporter reading the snapshot emitted lowercased units. The original key is kept now.
 - `vspec diff` compares unit keys case-insensitively, so a casing-only difference between two snapshots (e.g. a snapshot written before the fix above) is not reported as a removed plus an added unit.
+- `protobuf` exporter: `protoc` rejected the output if two signals of a branch had the same `allowed` value, which is the case in the VSS standard catalog. The enum values now start with the name of their enum, e.g. `SourceEnum_UNKNOWN` instead of `UNKNOWN`. The numbers are unchanged.
 
 ### Removed
 

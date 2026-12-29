@@ -91,6 +91,23 @@ In addition, protobuf reserves the field numbers 19.000 to 20.000. The proto gen
 * **overhead on the wire**: The [protobuf documentation](https://protobuf.dev/programming-guides/proto3/#assigning) recommends using field numbers that are as low as possible to reduce the number of required bytes for encoding the number.
 For the incrementally assigned field numbers, we only need a few bits per number, while the id-based field number, in most cases, requires the full 4 bytes for 29 bits.
 
+## Allowed values
+
+A `string` or `string[]` signal with `allowed` values becomes an enum inside the message of its branch. The values are numbered in the order of the `allowed` list, starting with 0.
+
+```proto
+message VehicleCabinInfotainmentMediaPlayed {
+  enum SourceEnum {
+    SourceEnum_UNKNOWN = 0;
+    SourceEnum_SIRIUS_XM = 1;
+    ...
+  }
+  SourceEnum Source = 1;
+}
+```
+
+In protobuf, the names of enum values have to be unique in the surrounding message, not only in the enum. Each value therefore starts with the name of its enum. Without it, two signals of a branch could not have the same allowed value, such as `UNKNOWN`.
+
 ## Mark field as optional
 
 In proto3, one can mark a field as `optional` to change the behavior of how to deal with values that are not present during the encoding. By default, the fields are not optional, and you can use the flag `--add-optional` to make all fields optional.
@@ -116,8 +133,13 @@ Media.Played.Source:
 The generated proto output with `--include-comments` would be:
 
 ```proto
+  enum SourceEnum {
+    SourceEnum_UNKNOWN = 0;
+    SourceEnum_SIRIUS_XM = 1;
+    ...
+  }
   // Media selected for playback
   //
   // Allowed: ['UNKNOWN', 'SIRIUS_XM', 'AM', 'FM', 'DAB', 'TV', 'CD', 'DVD', 'AUX', 'USB', 'DISK', 'BLUETOOTH', 'INTERNET', 'VOICE', 'BEEP']
-  string Source = 1;
+  SourceEnum Source = 1;
 ```
