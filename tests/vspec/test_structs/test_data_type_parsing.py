@@ -205,6 +205,23 @@ def test_data_types_export_to_proto(
         assert process.returncode == 0
 
 
+def test_data_types_export_to_proto_twice(tmp_path):
+    """
+    Test that a second export to the same directory overwrites the type files instead of appending to them
+    """
+    cmd = (
+        f"vspec export protobuf --types {HERE / 'VehicleDataTypes.vspec'} -u {TEST_UNITS} -q {TEST_QUANT}"
+        f" --types-out-dir {tmp_path} --vspec {HERE / 'test.vspec'} --output {tmp_path / 'out.proto'}"
+    )
+    types_file = tmp_path / "VehicleDataTypes" / "TestBranch1" / "TestBranch1.proto"
+
+    subprocess.run(cmd.split(), check=True)
+    first_export = types_file.read_text()
+    subprocess.run(cmd.split(), check=True)
+
+    assert types_file.read_text() == first_export
+
+
 @pytest.mark.parametrize(
     "types_file,error_msg",
     [

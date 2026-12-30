@@ -62,6 +62,7 @@ def traverse_data_type_tree(tree: VSSNode, static_uid: bool, add_optional: bool,
     A/B/C/C.proto
     """
 
+    initialized: set[Path] = set()
     node: VSSNode
     for node in findall(tree, filter_=lambda n: isinstance(n.data, VSSDataStruct)):
         # A/B/C/MyType
@@ -73,8 +74,9 @@ def traverse_data_type_tree(tree: VSSNode, static_uid: bool, add_optional: bool,
 
         # <out-dir>/A/B/C/C.proto
         out_file = package_path / f"{package_path.name}.proto"
-        if not out_file.exists():
+        if out_file not in initialized:
             init_package_file(out_file, ".".join(struct_path.parent.parts))
+            initialized.add(out_file)
 
         with open(out_file, "a") as fd:
             imports = []
